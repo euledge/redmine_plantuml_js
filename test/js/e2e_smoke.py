@@ -78,6 +78,36 @@ def main() -> int:
                 )
                 print("Rendered SVGs:", rendered)
 
+                # Verify real browser DOMParser SVG sanitization & fail-closed behavior
+                sanitized = page.evaluate(
+                    """() => {
+                      const dirty = '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)">' +
+                        '<style>@import url(https://evil.example/a.css); .x{fill:red}</style>' +
+                        '<script>alert(1)</script>' +
+                        '<animate attributeName="href" to="javascript:alert(1)" />' +
+                        '<image href="https://evil.example/leak.png" />' +
+                        '<use href="https://evil.example/evil.svg#x" />' +
+                        '<use href="#local-symbol" />' +
+                        '<a href="javascript:alert(2)" target="_blank"><text onclick="evil()">bad</text></a>' +
+                        '<a href="https://plantuml.com" target="_blank"><text>ok</text></a>' +
+                        '</svg>';
+                      return window.RedminePlantumlJs.sanitizeSvgString(dirty);
+                    }"""
+                )
+                for forbidden in ("<script", "<animate", "evil.example", "javascript:", "onload", "onclick", "@import"):
+                    if forbidden in sanitized.lower():
+                        errors.append(f"sanitizer leaked forbidden token '{forbidden}': {sanitized}")
+                if 'rel="noopener noreferrer"' not in sanitized:
+                    errors.append(f"sanitizer did not enforce rel='noopener noreferrer': {sanitized}")
+                if "#local-symbol" not in sanitized or "https://plantuml.com" not in sanitized:
+                    errors.append(f"sanitizer stripped safe references: {sanitized}")
+
+                malformed = page.evaluate(
+                    "() => window.RedminePlantumlJs.parseAndSanitizeSvg('<svg><unclosed>')"
+                )
+                if malformed is not None:
+                    errors.append("parseAndSanitizeSvg did not fail closed on malformed XML")
+
                 if screenshot_path:
                     page.screenshot(path=screenshot_path, full_page=True)
 
