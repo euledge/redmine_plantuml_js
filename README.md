@@ -1,5 +1,11 @@
 # Redmine PlantUML JS
 
+[![CI](https://github.com/euledge/redmine_plantuml_js/actions/workflows/ci.yml/badge.svg)](https://github.com/euledge/redmine_plantuml_js/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Redmine](https://img.shields.io/badge/Redmine-5.x%20%7C%206.x%20%7C%207.x-b32024.svg)](https://www.redmine.org/)
+[![@plantuml/core](https://img.shields.io/badge/%40plantuml%2Fcore-1.2026.10-informational.svg)](https://www.npmjs.com/package/@plantuml/core)
+[![Browser Only](https://img.shields.io/badge/Runtime-TeaVM%20%2B%20Viz.js%20%28No%20Java%29-brightgreen.svg)](https://plantuml.com/)
+
 A Redmine plugin that renders [PlantUML](https://plantuml.com/) diagrams **directly in the browser** using the official TeaVM + Viz.js JavaScript build ([`@plantuml/core`](https://www.npmjs.com/package/@plantuml/core)).
 
 - **No Java, no Graphviz binary, and no external PlantUML server required.**
