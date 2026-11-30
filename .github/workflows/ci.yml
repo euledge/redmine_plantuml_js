@@ -49,8 +49,10 @@ jobs:
 
       - name: Run Ruby unit tests
         run: |
-          ruby -Ilib -Itest/ruby test/ruby/asset_resolver_test.rb
-          ruby -Ilib -Itest/ruby test/ruby/macros_test.rb
+          for test_file in test/ruby/*_test.rb; do
+            echo "Running ${test_file}..."
+            ruby -Ilib -Itest/ruby "${test_file}"
+          done
 
   js-unit-tests:
     name: JavaScript Unit Tests
