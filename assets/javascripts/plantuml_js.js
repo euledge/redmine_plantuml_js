@@ -11,6 +11,9 @@
   'use strict';
 
   var META_NAME = 'redmine-plantuml-js-config';
+  var MAX_SOURCE_LENGTH = 65536;
+  var MAX_DIAGRAMS_PER_PAGE = 30;
+
   var CODE_BLOCK_SELECTOR = [
     'pre > code.plantuml',
     'pre > code.language-plantuml',
@@ -28,7 +31,20 @@
     object: true,
     embed: true,
     applet: true,
-    foreignobject: true
+    foreignobject: true,
+    animate: true,
+    set: true,
+    animatemotion: true,
+    animatetransform: true,
+    base: true,
+    meta: true,
+    link: true
+  };
+
+  var RESOURCE_REF_TAGS = {
+    use: true,
+    image: true,
+    feimage: true
   };
 
   var URL_ATTRIBUTES = {
@@ -39,16 +55,29 @@
     formaction: true
   };
 
+  var URL_FUNCTION_ATTRIBUTES = {
+    fill: true,
+    stroke: true,
+    filter: true,
+    'clip-path': true,
+    mask: true,
+    'marker-start': true,
+    'marker-mid': true,
+    'marker-end': true
+  };
+
   var scriptPromises = Object.create(null);
   var enginePromise = null;
   var observer = null;
+  var observedBody = null;
   var scanTimer = null;
+  var renderedCount = 0;
 
   function readConfig() {
-    if (typeof document === 'undefined') {
+    if (typeof document === 'undefined' || !document.head) {
       return null;
     }
-    var meta = document.querySelector('meta[name="' + META_NAME + '"]');
+    var meta = document.head.querySelector('meta[name="' + META_NAME + '"]');
     if (!meta) {
       return null;
     }
@@ -107,17 +136,59 @@
     return /^(?:plantuml|puml)$/i.test(String(dataLang).trim());
   }
 
-  function isDangerousUrl(value) {
-    var cleaned = String(value || '').replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+  function isSafeScriptUrl(url) {
+    var value = String(url || '').trim();
+    if (!value || /[\s\u0000-\u001f\u007f"'<>\\]/.test(value)) {
+      return false;
+    }
+    if (value.charAt(0) === '/') {
+      return value.charAt(1) !== '/';
+    }
+    return /^https?:\/\/[^/]+/i.test(value);
+  }
+
+  function isFragmentOnlyUrl(value) {
+    var cleaned = String(value || '').replace(/[\u0000-\u0020]+/g, '');
+    return /^#[A-Za-z0-9_.:-]+$/.test(cleaned);
+  }
+
+  function isSafeLinkUrl(value) {
+    var cleaned = String(value || '').replace(/[\u0000-\u0020]+/g, '');
     if (!cleaned) {
       return false;
     }
-    return /^(?:javascript|vbscript|data):/i.test(cleaned);
+    if (cleaned.charAt(0) === '#') {
+      return true;
+    }
+    if (cleaned.charAt(0) === '/') {
+      return cleaned.charAt(1) !== '/';
+    }
+    return /^https?:\/\//i.test(cleaned);
+  }
+
+  function isDangerousUrl(value) {
+    return !isSafeLinkUrl(value);
   }
 
   function isDangerousStyle(value) {
     var text = String(value || '').toLowerCase();
-    return /expression\s*\(|javascript\s*:|vbscript\s*:|behavior\s*:/i.test(text);
+    return /@import\b|expression\s*\(|javascript\s*:|vbscript\s*:|behavior\s*:|url\s*\(\s*['"]?\s*(?!#)/i.test(text);
+  }
+
+  function sanitizeStyleText(cssText) {
+    return String(cssText || '')
+      .replace(/@import\b[^;]*;?/gi, '')
+      .replace(/expression\s*\([^)]*\)/gi, '')
+      .replace(/behavior\s*:[^;"]*;?/gi, '')
+      .replace(/url\s*\(\s*['"]?\s*(?!#)[^)]*\)/gi, 'none');
+  }
+
+  function hasExternalUrlFunction(value) {
+    var text = String(value || '');
+    if (!/url\s*\(/i.test(text)) {
+      return false;
+    }
+    return /url\s*\(\s*['"]?\s*(?!#)/i.test(text);
   }
 
   function sanitizeSvgElement(svgRoot) {
@@ -136,6 +207,10 @@
         continue;
       }
 
+      if (tag === 'style' && typeof el.textContent === 'string') {
+        el.textContent = sanitizeStyleText(el.textContent);
+      }
+
       if (!el.attributes) {
         continue;
       }
@@ -148,15 +223,48 @@
 
         if (attrName.indexOf('on') === 0) {
           el.removeAttribute(attr.name);
-        } else if (URL_ATTRIBUTES[attrName] && isDangerousUrl(attrValue)) {
-          el.removeAttribute(attr.name);
+        } else if (URL_ATTRIBUTES[attrName]) {
+          if (RESOURCE_REF_TAGS[tag]) {
+            if (!isFragmentOnlyUrl(attrValue)) {
+              el.removeAttribute(attr.name);
+            }
+          } else if (tag === 'a') {
+            if (!isSafeLinkUrl(attrValue)) {
+              el.removeAttribute(attr.name);
+            }
+          } else if (!isFragmentOnlyUrl(attrValue)) {
+            el.removeAttribute(attr.name);
+          }
         } else if (attrName === 'style' && isDangerousStyle(attrValue)) {
           el.removeAttribute(attr.name);
+        } else if (URL_FUNCTION_ATTRIBUTES[attrName] && hasExternalUrlFunction(attrValue)) {
+          el.removeAttribute(attr.name);
         }
+      }
+
+      if (tag === 'a' && el.getAttribute && String(el.getAttribute('target') || '').toLowerCase() === '_blank') {
+        el.setAttribute('rel', 'noopener noreferrer');
       }
     }
 
     return svgRoot;
+  }
+
+  function parseAndSanitizeSvg(svgString) {
+    var raw = String(svgString || '');
+    if (!raw.trim() || typeof DOMParser === 'undefined') {
+      return null;
+    }
+
+    var parser = new DOMParser();
+    var doc = parser.parseFromString(raw, 'image/svg+xml');
+    var parseError = doc.querySelector && doc.querySelector('parsererror');
+    var rootEl = doc.documentElement;
+    if (parseError || !rootEl || String(rootEl.localName || rootEl.tagName || '').toLowerCase() !== 'svg') {
+      return null;
+    }
+
+    return sanitizeSvgElement(rootEl);
   }
 
   function sanitizeSvgString(svgString) {
@@ -166,22 +274,20 @@
     }
 
     if (typeof DOMParser !== 'undefined' && typeof XMLSerializer !== 'undefined') {
-      var parser = new DOMParser();
-      var doc = parser.parseFromString(raw, 'image/svg+xml');
-      var parseError = doc.querySelector && doc.querySelector('parsererror');
-      var rootEl = doc.documentElement;
-      if (!parseError && rootEl && String(rootEl.localName || rootEl.tagName || '').toLowerCase() === 'svg') {
-        sanitizeSvgElement(rootEl);
-        return new XMLSerializer().serializeToString(rootEl);
-      }
+      var sanitizedRoot = parseAndSanitizeSvg(raw);
+      return sanitizedRoot ? new XMLSerializer().serializeToString(sanitizedRoot) : '';
     }
 
-    // Fallback string sanitizer (for non-DOM test environments or malformed XML)
+    // Fallback string sanitizer (only for non-DOM test environments)
     return raw
-      .replace(/<\s*(script|iframe|object|embed|applet|foreignobject)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
-      .replace(/<\s*(script|iframe|object|embed|applet|foreignobject)\b[^>]*\/?\s*>/gi, '')
+      .replace(/<\s*(script|iframe|object|embed|applet|foreignobject|animate|set|animatemotion|animatetransform|base|meta|link)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+      .replace(/<\s*(script|iframe|object|embed|applet|foreignobject|animate|set|animatemotion|animatetransform|base|meta|link)\b[^>]*\/?\s*>/gi, '')
+      .replace(/<\s*style\b[^>]*>([\s\S]*?)<\s*\/\s*style\s*>/gi, function (_m, body) {
+        return '<style>' + sanitizeStyleText(body) + '</style>';
+      })
       .replace(/\s+on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-      .replace(/\s+(?:xlink:)?href\s*=\s*(?:"\s*(?:javascript|vbscript|data):[^"]*"|'\s*(?:javascript|vbscript|data):[^']*')/gi, '');
+      .replace(/\s+(?:xlink:)?href\s*=\s*(?:"\s*(?:javascript|vbscript|data):[^"]*"|'\s*(?:javascript|vbscript|data):[^']*')/gi, '')
+      .replace(/(<\s*(?:use|image|feimage)\b[^>]*?)\s+(?:xlink:)?href\s*=\s*(?:"(?!#)[^"]*"|'(?!#)[^']*')/gi, '$1');
   }
 
   function resolveDarkMode(configDarkMode, containerDarkAttr, prefersDark) {
@@ -219,6 +325,9 @@
     if (!url) {
       return Promise.resolve();
     }
+    if (!isSafeScriptUrl(url)) {
+      return Promise.reject(new Error('Blocked unsafe script URL: ' + url));
+    }
     if (scriptPromises[url]) {
       return scriptPromises[url];
     }
@@ -247,8 +356,11 @@
     if (!urls.viz || !urls.plantuml) {
       return Promise.reject(new Error('PlantUML engine URLs are not configured.'));
     }
+    if (!isSafeScriptUrl(urls.viz) || !isSafeScriptUrl(urls.plantuml)) {
+      return Promise.reject(new Error('PlantUML engine URLs failed security validation.'));
+    }
 
-    if (config.stdlibBaseUrl) {
+    if (config.stdlibBaseUrl && isSafeScriptUrl(config.stdlibBaseUrl)) {
       window.PLANTUML_STDLIB_BASE = config.stdlibBaseUrl;
     }
 
@@ -362,18 +474,16 @@
     container.appendChild(errorBox);
   }
 
-  function renderSvgIntoContainer(container, svgString) {
-    var safeSvg = sanitizeSvgString(svgString);
+  function renderSvgIntoContainer(container, svgString, rawSource, config) {
+    var svgNode = parseAndSanitizeSvg(svgString);
+    if (!svgNode) {
+      renderErrorIntoContainer(container, 'Invalid or unsafe SVG output', rawSource, config);
+      return;
+    }
+
     var output = document.createElement('div');
     output.className = 'plantuml-js-output';
-
-    if (typeof DOMParser !== 'undefined') {
-      var doc = new DOMParser().parseFromString(safeSvg, 'image/svg+xml');
-      var svgNode = doc.documentElement;
-      if (svgNode && String(svgNode.localName || svgNode.tagName || '').toLowerCase() === 'svg') {
-        output.appendChild(document.importNode(svgNode, true));
-      }
-    }
+    output.appendChild(document.importNode(svgNode, true));
 
     var existingLoading = container.querySelector('.plantuml-js-loading');
     if (existingLoading) {
@@ -396,6 +506,27 @@
       return Promise.resolve();
     }
 
+    if (normalized.length > MAX_SOURCE_LENGTH) {
+      renderErrorIntoContainer(
+        container,
+        'Diagram source exceeds maximum allowed length (' + MAX_SOURCE_LENGTH + ' chars)',
+        rawSource,
+        config
+      );
+      return Promise.resolve();
+    }
+
+    if (renderedCount >= MAX_DIAGRAMS_PER_PAGE) {
+      renderErrorIntoContainer(
+        container,
+        'Exceeded maximum diagrams per page (' + MAX_DIAGRAMS_PER_PAGE + ')',
+        rawSource,
+        config
+      );
+      return Promise.resolve();
+    }
+    renderedCount += 1;
+
     var i18n = (config && config.i18n) || {};
     container.setAttribute('data-plantuml-status', 'rendering');
 
@@ -416,7 +547,7 @@
           engine.renderToString(
             normalized.split('\n'),
             function (svg) {
-              renderSvgIntoContainer(container, svg);
+              renderSvgIntoContainer(container, svg, rawSource, config);
               resolve();
             },
             function (errMsg) {
@@ -466,23 +597,45 @@
     }, 80);
   }
 
+  function isOwnMutation(mutation) {
+    var target = mutation && mutation.target;
+    if (!target) {
+      return false;
+    }
+    if (target.nodeType === 1 && typeof target.closest === 'function') {
+      return Boolean(target.closest('.plantuml-js-container'));
+    }
+    return false;
+  }
+
   function startObserver() {
-    if (observer || typeof MutationObserver === 'undefined' || !document.body) {
+    if (typeof MutationObserver === 'undefined' || !document.body) {
       return;
     }
+    if (observer && observedBody === document.body) {
+      return;
+    }
+    if (observer) {
+      observer.disconnect();
+    }
+    observedBody = document.body;
     observer = new MutationObserver(function (mutations) {
       for (var i = 0; i < mutations.length; i++) {
+        if (isOwnMutation(mutations[i])) {
+          continue;
+        }
         if (mutations[i].addedNodes && mutations[i].addedNodes.length > 0) {
           scheduleScan();
           return;
         }
       }
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(observedBody, { childList: true, subtree: true });
   }
 
   function boot() {
     var onReady = function () {
+      renderedCount = 0;
       scanAndRender(document);
       startObserver();
     };
@@ -494,6 +647,7 @@
     }
 
     document.addEventListener('turbo:load', function () {
+      renderedCount = 0;
       scanAndRender(document);
       startObserver();
     });
@@ -511,11 +665,18 @@
     normalizeSource: normalizeSource,
     detectCompanionNeeds: detectCompanionNeeds,
     isPlantumlCodeElement: isPlantumlCodeElement,
+    isSafeScriptUrl: isSafeScriptUrl,
+    isSafeLinkUrl: isSafeLinkUrl,
+    isFragmentOnlyUrl: isFragmentOnlyUrl,
     isDangerousUrl: isDangerousUrl,
     isDangerousStyle: isDangerousStyle,
+    sanitizeStyleText: sanitizeStyleText,
     sanitizeSvgString: sanitizeSvgString,
     sanitizeSvgElement: sanitizeSvgElement,
+    parseAndSanitizeSvg: parseAndSanitizeSvg,
     resolveDarkMode: resolveDarkMode,
-    buildRenderOptions: buildRenderOptions
+    buildRenderOptions: buildRenderOptions,
+    MAX_SOURCE_LENGTH: MAX_SOURCE_LENGTH,
+    MAX_DIAGRAMS_PER_PAGE: MAX_DIAGRAMS_PER_PAGE
   };
 });
