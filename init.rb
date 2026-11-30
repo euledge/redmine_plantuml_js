@@ -8,7 +8,7 @@ Redmine::Plugin.register :redmine_plantuml_js do
   name 'Redmine PlantUML JS'
   author 'Hitoshi Kuroyanagi'
   description 'Renders PlantUML diagrams directly in the browser using the official TeaVM + Viz.js build (@plantuml/core) without Java, Graphviz, or an external server.'
-  version '0.1.0'
+  version '0.1.1'
   url 'https://github.com/euledge/redmine_plantuml_js'
   author_url 'https://github.com/euledge'
 
