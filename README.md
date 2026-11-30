@@ -118,6 +118,9 @@ ruby -Ilib -Itest/ruby test/ruby/macros_test.rb
 
 # JavaScript unit tests (Node.js 22+)
 node --test test/js/plantuml_js.test.mjs
+
+# Browser E2E smoke test (requires Python Playwright + Chromium)
+python3 test/js/e2e_smoke.py
 ```
 
 ## License
