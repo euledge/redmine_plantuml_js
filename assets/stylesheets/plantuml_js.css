@@ -1,0 +1,80 @@
+.plantuml-js-container {
+  margin: 0.75em 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.plantuml-js-container.plantuml-js-align-center {
+  text-align: center;
+}
+
+.plantuml-js-container.plantuml-js-align-right {
+  text-align: right;
+}
+
+.plantuml-js-container[data-plantuml-status="rendered"] > pre.plantuml-js-source,
+.plantuml-js-container[data-plantuml-status="error"] > pre.plantuml-js-source,
+.plantuml-js-container[data-plantuml-status="rendering"] > pre.plantuml-js-source {
+  display: none;
+}
+
+.plantuml-js-output {
+  display: inline-block;
+  max-width: 100%;
+  line-height: 0;
+}
+
+.plantuml-js-output svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.plantuml-js-loading {
+  display: inline-block;
+  padding: 0.4em 0.75em;
+  font-size: 0.9em;
+  color: #555;
+  background-color: #f6f8fa;
+  border: 1px solid #d0d7de;
+  border-radius: 4px;
+}
+
+.plantuml-js-error {
+  padding: 0.65em 0.85em;
+  margin: 0.5em 0;
+  color: #842029;
+  background-color: #f8d7da;
+  border: 1px solid #f5c2c7;
+  border-radius: 4px;
+  text-align: left;
+}
+
+.plantuml-js-error-title {
+  font-weight: bold;
+  margin-bottom: 0.35em;
+}
+
+.plantuml-js-source-details {
+  margin-top: 0.4em;
+}
+
+.plantuml-js-source-details summary {
+  cursor: pointer;
+  font-size: 0.9em;
+}
+
+.plantuml-js-source-details pre {
+  margin: 0.4em 0 0;
+  padding: 0.5em;
+  background-color: rgba(255, 255, 255, 0.75);
+  border-radius: 3px;
+  overflow-x: auto;
+}
+
+/* Editor toolbar icon (Redmine 5.x / 6.x / 7.x compatible via inline SVG data URI) */
+.jstb_plantuml {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%23444' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='1.5' y='2' width='5' height='4' rx='0.8'/%3E%3Crect x='9.5' y='10' width='5' height='4' rx='0.8'/%3E%3Cpath d='M6.5 4H12v6'/%3E%3Cpath d='M10.2 8.2L12 10l1.8-1.8'/%3E%3C/svg%3E") !important;
+  background-position: center center !important;
+  background-repeat: no-repeat !important;
+  background-size: 16px 16px !important;
+}

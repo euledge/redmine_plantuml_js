@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Redmine PlantUML JS - Smoke Test</title>
+  <meta name="redmine-plantuml-js-config" content='{
+    "urls": {
+      "plantuml": "/assets/javascripts/vendor/plantuml/plantuml.js",
+      "viz": "/assets/javascripts/vendor/plantuml/viz-global.js",
+      "themes": "/assets/javascripts/vendor/plantuml/themes.js",
+      "openiconic": "/assets/javascripts/vendor/plantuml/openiconic.js",
+      "emoji": "/assets/javascripts/vendor/plantuml/emoji.js"
+    },
+    "stdlibBaseUrl": "",
+    "darkMode": "off",
+    "maxSvgSize": 8192,
+    "enableCodeBlock": true,
+    "toolbarSyntax": "auto",
+    "textFormatting": "common_mark",
+    "i18n": {
+      "toolbarTitle": "Insert PlantUML diagram",
+      "loading": "Rendering PlantUML diagram...",
+      "renderError": "PlantUML rendering error",
+      "showSource": "Show source"
+    }
+  }'>
+  <link rel="stylesheet" href="/assets/stylesheets/plantuml_js.css">
+  <script src="/assets/javascripts/plantuml_js.js" defer></script>
+</head>
+<body>
+  <h1>Redmine PlantUML JS Smoke Test</h1>
+
+  <h2>1. Macro (Sequence Diagram)</h2>
+  <div class="plantuml-js-container" data-plantuml-mode="macro">
+    <pre class="plantuml-js-source"><code>@startuml
+Alice -> Bob : Hello from Redmine!
+Bob --> Alice : Hi!
+@enduml</code></pre>
+  </div>
+
+  <h2>2. Code Block (Class Diagram via Viz.js)</h2>
+  <pre><code class="plantuml syntaxhl">@startuml
+class RedminePlugin {
+  +render()
+}
+class PlantUmlCore {
+  +renderToString()
+}
+RedminePlugin --> PlantUmlCore : uses
+@enduml</code></pre>
+
+  <h2>3. Macro with Dark Mode &amp; Align Center</h2>
+  <div class="plantuml-js-container plantuml-js-align-center" data-plantuml-mode="macro" data-plantuml-dark="true">
+    <pre class="plantuml-js-source"><code>@startuml
+[*] --> Draft
+Draft --> Review
+Review --> Approved
+@enduml</code></pre>
+  </div>
+
+  <h2>4. Dynamic Preview Simulation</h2>
+  <button id="add-preview" type="button">Inject Preview Block</button>
+  <div id="preview-area"></div>
+
+  <script>
+    document.getElementById('add-preview').addEventListener('click', function () {
+      var area = document.getElementById('preview-area');
+      area.innerHTML = '<pre><code class="language-puml">User -> Browser : Preview\nBrowser -> User : SVG</code></pre>';
+    });
+  </script>
+</body>
+</html>

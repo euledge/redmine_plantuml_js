@@ -1,0 +1,92 @@
+<% current = RedminePlantumlJs::AssetResolver.normalized_settings(settings) %>
+
+<fieldset class="box tabular settings">
+  <legend><%= l('redmine_plantuml_js.settings.section_assets') %></legend>
+
+  <p>
+    <label for="settings_asset_source"><%= l('redmine_plantuml_js.settings.asset_source') %></label>
+    <%= select_tag(
+          'settings[asset_source]',
+          options_for_select(
+            [
+              [l('redmine_plantuml_js.settings.asset_source_local'), 'local'],
+              [l('redmine_plantuml_js.settings.asset_source_cdn_jsdelivr'), 'cdn_jsdelivr'],
+              [l('redmine_plantuml_js.settings.asset_source_cdn_unpkg'), 'cdn_unpkg'],
+              [l('redmine_plantuml_js.settings.asset_source_custom'), 'custom']
+            ],
+            current['asset_source']
+          ),
+          id: 'settings_asset_source'
+        ) %>
+    <em class="info"><%= l('redmine_plantuml_js.settings.asset_source_help') %></em>
+  </p>
+
+  <p>
+    <label for="settings_cdn_version"><%= l('redmine_plantuml_js.settings.cdn_version') %></label>
+    <%= text_field_tag 'settings[cdn_version]', current['cdn_version'], size: 20, id: 'settings_cdn_version' %>
+    <em class="info"><%= l('redmine_plantuml_js.settings.cdn_version_help') %></em>
+  </p>
+
+  <p>
+    <label for="settings_custom_asset_base_url"><%= l('redmine_plantuml_js.settings.custom_asset_base_url') %></label>
+    <%= text_field_tag 'settings[custom_asset_base_url]', current['custom_asset_base_url'], size: 60, id: 'settings_custom_asset_base_url', placeholder: 'https://example.internal/plantuml-core/' %>
+    <em class="info"><%= l('redmine_plantuml_js.settings.custom_asset_base_url_help') %></em>
+  </p>
+
+  <p>
+    <label for="settings_stdlib_base_url"><%= l('redmine_plantuml_js.settings.stdlib_base_url') %></label>
+    <%= text_field_tag 'settings[stdlib_base_url]', current['stdlib_base_url'], size: 60, id: 'settings_stdlib_base_url', placeholder: 'https://plantuml.github.io/plantuml/js-plantuml/' %>
+    <em class="info"><%= l('redmine_plantuml_js.settings.stdlib_base_url_help') %></em>
+  </p>
+</fieldset>
+
+<fieldset class="box tabular settings">
+  <legend><%= l('redmine_plantuml_js.settings.section_rendering') %></legend>
+
+  <p>
+    <label for="settings_enable_code_block"><%= l('redmine_plantuml_js.settings.enable_code_block') %></label>
+    <%= hidden_field_tag 'settings[enable_code_block]', '0', id: nil %>
+    <%= check_box_tag 'settings[enable_code_block]', '1', RedminePlantumlJs::AssetResolver.boolean_setting?(current['enable_code_block']), id: 'settings_enable_code_block' %>
+    <em class="info"><%= l('redmine_plantuml_js.settings.enable_code_block_help') %></em>
+  </p>
+
+  <p>
+    <label for="settings_dark_mode"><%= l('redmine_plantuml_js.settings.dark_mode') %></label>
+    <%= select_tag(
+          'settings[dark_mode]',
+          options_for_select(
+            [
+              [l('redmine_plantuml_js.settings.dark_mode_off'), 'off'],
+              [l('redmine_plantuml_js.settings.dark_mode_on'), 'on'],
+              [l('redmine_plantuml_js.settings.dark_mode_auto'), 'auto']
+            ],
+            current['dark_mode']
+          ),
+          id: 'settings_dark_mode'
+        ) %>
+    <em class="info"><%= l('redmine_plantuml_js.settings.dark_mode_help') %></em>
+  </p>
+
+  <p>
+    <label for="settings_max_svg_size"><%= l('redmine_plantuml_js.settings.max_svg_size') %></label>
+    <%= number_field_tag 'settings[max_svg_size]', current['max_svg_size'], min: 0, step: 256, id: 'settings_max_svg_size' %>
+    <em class="info"><%= l('redmine_plantuml_js.settings.max_svg_size_help') %></em>
+  </p>
+
+  <p>
+    <label for="settings_toolbar_syntax"><%= l('redmine_plantuml_js.settings.toolbar_syntax') %></label>
+    <%= select_tag(
+          'settings[toolbar_syntax]',
+          options_for_select(
+            [
+              [l('redmine_plantuml_js.settings.toolbar_syntax_auto'), 'auto'],
+              [l('redmine_plantuml_js.settings.toolbar_syntax_code_block'), 'code_block'],
+              [l('redmine_plantuml_js.settings.toolbar_syntax_macro'), 'macro']
+            ],
+            current['toolbar_syntax']
+          ),
+          id: 'settings_toolbar_syntax'
+        ) %>
+    <em class="info"><%= l('redmine_plantuml_js.settings.toolbar_syntax_help') %></em>
+  </p>
+</fieldset>
