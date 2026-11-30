@@ -2,6 +2,11 @@
 set -euo pipefail
 
 VERSION="${1:-1.2026.10}"
+if [[ ! "${VERSION}" =~ ^[0-9A-Za-z._-]+$ ]]; then
+  echo "Error: invalid version format: ${VERSION}" >&2
+  exit 1
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 TARGET_DIR="${REPO_ROOT}/assets/javascripts/vendor/plantuml"
@@ -24,6 +29,7 @@ if [[ ! -f "${PKG_DIR}/plantuml.js" || ! -f "${PKG_DIR}/viz-global.js" ]]; then
 fi
 
 mkdir -p "${TARGET_DIR}"
+rm -f "${TARGET_DIR}"/*.js "${TARGET_DIR}/LICENSE" "${TARGET_DIR}/LICENSE.txt" "${TARGET_DIR}/VERSION"
 
 # Required TeaVM + Viz.js runtime files
 cp "${PKG_DIR}/plantuml.js" "${TARGET_DIR}/plantuml.js"

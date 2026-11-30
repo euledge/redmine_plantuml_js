@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'cgi'
+require 'uri'
 
 module RedminePlantumlJs
   # Resolves plugin settings and asset URLs across Redmine 5.x, 6.x, and 7.x
@@ -114,9 +115,20 @@ module RedminePlantumlJs
     def normalize_base_url(url)
       trimmed = url.to_s.strip
       return '' if trimmed.empty?
-      return '' unless trimmed.match?(%r{\A(https?://|/)})
+      return '' if trimmed.match?(/[\s\u0000-\u001f\u007f"'<>\\]/)
+
+      if trimmed.start_with?('/')
+        return '' if trimmed.start_with?('//')
+
+        return trimmed.end_with?('/') ? trimmed : "#{trimmed}/"
+      end
+
+      uri = URI.parse(trimmed)
+      return '' unless %w[http https].include?(uri.scheme) && uri.host && !uri.host.empty?
 
       trimmed.end_with?('/') ? trimmed : "#{trimmed}/"
+    rescue URI::InvalidURIError
+      ''
     end
 
     def sanitize_version(version)

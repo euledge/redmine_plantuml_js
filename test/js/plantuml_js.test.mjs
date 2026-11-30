@@ -65,10 +65,16 @@ test('isPlantumlCodeElement detects CommonMark and Textile code blocks and ignor
   assert.equal(plantumlJs.isPlantumlCodeElement(mkCode('plantuml', '', 'plantuml-js-source')), false);
 });
 
-test('sanitizeSvgString strips scripts, event handlers, and javascript: links while keeping safe links', () => {
+test('sanitizeSvgString strips scripts, SMIL elements, event handlers, style imports, external image/use refs, and javascript: links', () => {
   const dirty = [
     '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)">',
+    '<style>@import url(https://evil.example/x.css); .a { background: url(https://evil.example/b.png); }</style>',
     '<script>alert("xss")</script>',
+    '<animate attributeName="href" to="javascript:alert(9)" />',
+    '<set attributeName="onmouseover" to="alert(8)" />',
+    '<image href="https://evil.example/track.png" width="10" height="10" />',
+    '<use href="https://evil.example/evil.svg#x" />',
+    '<use href="#local-icon" />',
     '<a href="javascript:alert(2)" xlink:href="javascript:alert(3)"><text onclick="evil()">Bad</text></a>',
     '<a href="https://plantuml.com"><text>Good</text></a>',
     '</svg>'
@@ -76,10 +82,34 @@ test('sanitizeSvgString strips scripts, event handlers, and javascript: links wh
 
   const clean = plantumlJs.sanitizeSvgString(dirty);
   assert.doesNotMatch(clean, /<script/i);
+  assert.doesNotMatch(clean, /<animate/i);
+  assert.doesNotMatch(clean, /<set\b/i);
+  assert.doesNotMatch(clean, /@import/i);
+  assert.doesNotMatch(clean, /evil\.example/i);
   assert.doesNotMatch(clean, /onload=/i);
   assert.doesNotMatch(clean, /onclick=/i);
   assert.doesNotMatch(clean, /javascript:/i);
+  assert.match(clean, /#local-icon/);
   assert.match(clean, /https:\/\/plantuml\.com/);
+});
+
+test('isSafeScriptUrl allows https/http and single-slash relative paths but blocks protocol-relative and dangerous schemes', () => {
+  assert.equal(plantumlJs.isSafeScriptUrl('/plugin_assets/redmine_plantuml_js/javascripts/plantuml.js'), true);
+  assert.equal(plantumlJs.isSafeScriptUrl('https://cdn.jsdelivr.net/npm/@plantuml/core@1.2026.10/plantuml.js'), true);
+  assert.equal(plantumlJs.isSafeScriptUrl('//evil.example/plantuml.js'), false);
+  assert.equal(plantumlJs.isSafeScriptUrl('javascript:alert(1)'), false);
+  assert.equal(plantumlJs.isSafeScriptUrl('data:text/javascript,alert(1)'), false);
+  assert.equal(plantumlJs.isSafeScriptUrl('https://evil.example/a b.js'), false);
+});
+
+test('isSafeLinkUrl allows https, http, relative paths, and fragments while rejecting dangerous schemes', () => {
+  assert.equal(plantumlJs.isSafeLinkUrl('https://example.com/issues/1'), true);
+  assert.equal(plantumlJs.isSafeLinkUrl('/issues/1'), true);
+  assert.equal(plantumlJs.isSafeLinkUrl('#section-1'), true);
+  assert.equal(plantumlJs.isSafeLinkUrl('//evil.example/phish'), false);
+  assert.equal(plantumlJs.isSafeLinkUrl('javascript:alert(1)'), false);
+  assert.equal(plantumlJs.isSafeLinkUrl('  java\nscript:alert(1)'), false);
+  assert.equal(plantumlJs.isSafeLinkUrl('data:text/html,<script>alert(1)</script>'), false);
 });
 
 test('resolveDarkMode prioritizes container attribute over global config and auto preference', () => {

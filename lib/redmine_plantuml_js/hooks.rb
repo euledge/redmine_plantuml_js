@@ -7,7 +7,7 @@ module RedminePlantumlJs
   # into the HTML <head> across Redmine 5.x, 6.x, and 7.x.
   class Hooks < Redmine::Hook::ViewListener
     def view_layouts_base_html_head(context = {})
-      view = context[:controller]&.view_context
+      view = context[:hook_caller] || context[:controller]&.view_context
       return '' unless view
 
       raw_settings = Setting.respond_to?(:plugin_redmine_plantuml_js) ? Setting.plugin_redmine_plantuml_js : {}

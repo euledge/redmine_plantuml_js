@@ -76,6 +76,15 @@ class AssetResolverTest < Minitest::Test
     assert_match %r{\A/assets/plugin_assets/redmine_plantuml_js/}, urls[:plantuml]
   end
 
+  def test_normalize_base_url_rejects_protocol_relative_and_malformed_urls
+    assert_equal '', RedminePlantumlJs::AssetResolver.normalize_base_url('//evil.example/plantuml')
+    assert_equal '', RedminePlantumlJs::AssetResolver.normalize_base_url('https://evil.example/a b')
+    assert_equal '', RedminePlantumlJs::AssetResolver.normalize_base_url("https://evil.example/\nfoo")
+    assert_equal '', RedminePlantumlJs::AssetResolver.normalize_base_url('https://')
+    assert_equal '/redmine/plantuml/', RedminePlantumlJs::AssetResolver.normalize_base_url('/redmine/plantuml')
+    assert_equal 'https://intranet.example/puml/', RedminePlantumlJs::AssetResolver.normalize_base_url('https://intranet.example/puml')
+  end
+
   def test_normalized_settings_sanitizes_invalid_values
     normalized = RedminePlantumlJs::AssetResolver.normalized_settings(
       {
