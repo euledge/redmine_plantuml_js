@@ -12,7 +12,18 @@ A Redmine plugin that renders [PlantUML](https://plantuml.com/) diagrams **direc
 - **Offline / intranet ready** out of the box (bundles `@plantuml/core` locally by default, with optional CDN / custom URL switching).
 - **Redmine 5.x, 6.x, and 7.x compatible** (Ruby 2.7–4.0, Rails 6.1–8.1, legacy `plugin_assets` and Propshaft asset pipeline).
 - **On-demand loading**: `plantuml.js` and `viz-global.js` are only loaded on pages that actually contain PlantUML diagrams.
-- **SVG sanitization**: Strips `<script>`, inline event handlers (`on*`), and dangerous URL schemes (`javascript:`, `vbscript:`, `data:`) before inserting SVG into the DOM.
+- **SVG sanitization**: Strips `<script>`, SMIL elements, inline event handlers (`on*`), external `<image>`/`<use>`/`<style>` references, and dangerous URL schemes before inserting SVG into the DOM.
+
+## Screenshots
+
+### Issue Rendering (Wiki Macro & Markdown Code Block + Viz.js)
+![Issue Rendering](docs/images/issue_rendering.png)
+
+### Editor Toolbar Button
+![Editor Toolbar](docs/images/editor_toolbar.png)
+
+### Plugin Configuration
+![Plugin Settings](docs/images/plugin_settings.png)
 
 ## Requirements
 

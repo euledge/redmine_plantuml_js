@@ -12,9 +12,12 @@
   text-align: right;
 }
 
-.plantuml-js-container[data-plantuml-status="rendered"] > pre.plantuml-js-source,
-.plantuml-js-container[data-plantuml-status="error"] > pre.plantuml-js-source,
-.plantuml-js-container[data-plantuml-status="rendering"] > pre.plantuml-js-source {
+.plantuml-js-container[data-plantuml-status="rendered"] pre.plantuml-js-source,
+.plantuml-js-container[data-plantuml-status="error"] pre.plantuml-js-source,
+.plantuml-js-container[data-plantuml-status="rendering"] pre.plantuml-js-source,
+.plantuml-js-container[data-plantuml-status="rendered"] > .pre-wrapper,
+.plantuml-js-container[data-plantuml-status="error"] > .pre-wrapper,
+.plantuml-js-container[data-plantuml-status="rendering"] > .pre-wrapper {
   display: none;
 }
 

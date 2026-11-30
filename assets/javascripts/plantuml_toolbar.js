@@ -82,6 +82,25 @@
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
+  function findTextareaForToolbar(bar) {
+    var block = typeof bar.closest === 'function' ? bar.closest('.jstBlock') : null;
+    if (block) {
+      var ta = block.querySelector('textarea');
+      if (ta) {
+        return ta;
+      }
+    }
+    var parent = bar.parentElement;
+    while (parent && parent !== document.body) {
+      var found = parent.querySelector('textarea');
+      if (found) {
+        return found;
+      }
+      parent = parent.parentElement;
+    }
+    return null;
+  }
+
   function injectIntoExistingToolbars() {
     if (typeof document === 'undefined') {
       return;
@@ -96,8 +115,7 @@
         continue;
       }
 
-      var wrapper = bar.parentElement;
-      var textarea = wrapper && wrapper.querySelector('textarea');
+      var textarea = findTextareaForToolbar(bar);
       if (!textarea) {
         continue;
       }
@@ -160,12 +178,58 @@
     injectIntoExistingToolbars();
   }
 
+  var toolbarObserver = null;
+  var observedToolbarBody = null;
+  var toolbarTimer = null;
+
+  function scheduleToolbarCheck() {
+    if (toolbarTimer) {
+      clearTimeout(toolbarTimer);
+    }
+    toolbarTimer = setTimeout(function () {
+      toolbarTimer = null;
+      registerButton();
+    }, 50);
+  }
+
+  function startToolbarObserver() {
+    if (typeof MutationObserver === 'undefined' || !document.body) {
+      return;
+    }
+    if (toolbarObserver && observedToolbarBody === document.body) {
+      return;
+    }
+    if (toolbarObserver) {
+      toolbarObserver.disconnect();
+    }
+    observedToolbarBody = document.body;
+    toolbarObserver = new MutationObserver(function (mutations) {
+      for (var i = 0; i < mutations.length; i++) {
+        if (mutations[i].addedNodes && mutations[i].addedNodes.length > 0) {
+          scheduleToolbarCheck();
+          return;
+        }
+      }
+    });
+    toolbarObserver.observe(observedToolbarBody, { childList: true, subtree: true });
+  }
+
   function register() {
+    var onReady = function () {
+      registerButton();
+      startToolbarObserver();
+    };
+
     registerButton();
     if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', registerButton);
+      document.addEventListener('DOMContentLoaded', onReady);
+    } else {
+      startToolbarObserver();
     }
-    document.addEventListener('turbo:load', registerButton);
+    document.addEventListener('turbo:load', onReady);
+    if (typeof window.jQuery === 'function') {
+      window.jQuery(document).on('ajaxComplete', scheduleToolbarCheck);
+    }
   }
 
   return {

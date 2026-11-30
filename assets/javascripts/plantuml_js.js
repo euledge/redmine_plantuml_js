@@ -414,13 +414,20 @@
         continue;
       }
 
+      var targetEl = (preEl.parentElement && preEl.parentElement.classList && preEl.parentElement.classList.contains('pre-wrapper'))
+        ? preEl.parentElement
+        : preEl;
+      if (!targetEl.parentNode) {
+        continue;
+      }
+
       var container = document.createElement('div');
       container.className = 'plantuml-js-container';
       container.setAttribute('data-plantuml-mode', 'codeblock');
 
-      preEl.parentNode.insertBefore(container, preEl);
+      targetEl.parentNode.insertBefore(container, targetEl);
       preEl.classList.add('plantuml-js-source');
-      container.appendChild(preEl);
+      container.appendChild(targetEl);
       containers.push(container);
     }
 
