@@ -1,0 +1,151 @@
+name: Update @plantuml/core
+
+on:
+  schedule:
+    # Run every Monday at 00:00 UTC
+    - cron: '0 0 * * 1'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Specific @plantuml/core version to update to (leave blank for latest)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-plantuml-core
+  cancel-in-progress: false
+
+jobs:
+  update-plantuml-core:
+    name: Check and Update @plantuml/core
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Check @plantuml/core version
+        id: check
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          CURRENT_VERSION="$(tr -d '[:space:]' < assets/javascripts/vendor/plantuml/VERSION)"
+          if [[ -n "${REQUESTED_VERSION}" ]]; then
+            TARGET_VERSION="${REQUESTED_VERSION}"
+          else
+            TARGET_VERSION="$(npm view @plantuml/core version | tr -d '[:space:]')"
+          fi
+
+          if [[ ! "${TARGET_VERSION}" =~ ^[0-9A-Za-z._-]+$ ]]; then
+            echo "Error: invalid target version '${TARGET_VERSION}'" >&2
+            exit 1
+          fi
+
+          echo "current_version=${CURRENT_VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "target_version=${TARGET_VERSION}" >> "${GITHUB_OUTPUT}"
+
+          if [[ "${CURRENT_VERSION}" == "${TARGET_VERSION}" ]]; then
+            echo "Already up to date (${CURRENT_VERSION})."
+            echo "needs_update=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "Update available: ${CURRENT_VERSION} -> ${TARGET_VERSION}"
+            echo "needs_update=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Update bundled @plantuml/core files
+        if: steps.check.outputs.needs_update == 'true'
+        env:
+          TARGET_VERSION: ${{ steps.check.outputs.target_version }}
+        run: ./scripts/update_plantuml_core.sh "${TARGET_VERSION}"
+
+      - name: Set up Ruby for verification
+        if: steps.check.outputs.needs_update == 'true'
+        uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
+        with:
+          ruby-version: '3.4'
+
+      - name: Run Ruby and JavaScript unit tests
+        if: steps.check.outputs.needs_update == 'true'
+        run: |
+          ruby -e "require 'minitest/autorun'" 2>/dev/null || gem install minitest -v '~> 5.25' --no-document
+          ruby -c init.rb lib/redmine_plantuml_js/*.rb test/ruby/*.rb
+          for test_file in test/ruby/*_test.rb; do
+            ruby -Ilib -Itest/ruby "${test_file}"
+          done
+          node --test test/js/plantuml_js.test.mjs
+
+      - name: Set up Python for E2E smoke test
+        if: steps.check.outputs.needs_update == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Run Playwright E2E smoke test
+        if: steps.check.outputs.needs_update == 'true'
+        run: |
+          pip install "playwright==1.65.2"
+          playwright install chromium --with-deps
+          python3 test/js/e2e_smoke.py
+
+      - name: Push branch and create Pull Request
+        if: steps.check.outputs.needs_update == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CURRENT_VERSION: ${{ steps.check.outputs.current_version }}
+          TARGET_VERSION: ${{ steps.check.outputs.target_version }}
+        run: |
+          BRANCH="chore/plantuml-core-${TARGET_VERSION}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -b "${BRANCH}"
+          git add assets/javascripts/vendor/plantuml README.md THIRD_PARTY_LICENSES.md
+
+          if git diff --cached --quiet; then
+            echo "No file changes detected."
+            exit 0
+          fi
+
+          git commit -m "chore(deps): update bundled @plantuml/core to ${TARGET_VERSION}"
+          git fetch "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}" 2>/dev/null || true
+          git push --force-with-lease "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/${BRANCH}"
+
+          EXISTING_PR="$(gh pr list --head "${BRANCH}" --state open --json number --jq '.[0].number // empty')"
+          if [[ -n "${EXISTING_PR}" ]]; then
+            echo "Open PR #${EXISTING_PR} already exists for ${BRANCH}; branch updated."
+          else
+            gh pr create \
+              --base main \
+              --head "${BRANCH}" \
+              --title "chore(deps): update bundled @plantuml/core to ${TARGET_VERSION}" \
+              --body "$(cat <<EOF
+          ## Summary
+          Automated update of bundled \`@plantuml/core\` (TeaVM + Viz.js) from \`${CURRENT_VERSION}\` to \`${TARGET_VERSION}\`.
+
+          - Updated \`assets/javascripts/vendor/plantuml/*\` via \`scripts/update_plantuml_core.sh\`
+          - Synced version references in \`README.md\` and \`THIRD_PARTY_LICENSES.md\`
+
+          ## Verification
+          Verified automatically in this workflow prior to opening the PR:
+          - Ruby syntax & unit tests (\`test/ruby/*_test.rb\`)
+          - JavaScript unit tests (\`test/js/plantuml_js.test.mjs\`)
+          - Headless Chromium E2E offline & SVG XSS sanitization smoke test (\`test/js/e2e_smoke.py\`)
+
+          ## References
+          - npm: https://www.npmjs.com/package/@plantuml/core/v/${TARGET_VERSION}
+          EOF
+          )"
+          fi
