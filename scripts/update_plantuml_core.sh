@@ -25,14 +25,42 @@ if [[ -f "${VERSION_FILE}" ]]; then
   OLD_VERSION="$(tr -d '[:space:]' < "${VERSION_FILE}")"
 fi
 
+# Verify package license and expected SHA-512 integrity before unpacking
+PKG_LICENSE="$(npm view "@plantuml/core@${VERSION}" license | tr -d '[:space:]')"
+if [[ "${PKG_LICENSE}" != "MIT" ]]; then
+  echo "Error: unexpected license '${PKG_LICENSE}' for @plantuml/core@${VERSION} (expected MIT)" >&2
+  exit 1
+fi
+
+EXPECTED_INTEGRITY="$(npm view "@plantuml/core@${VERSION}" dist.integrity | tr -d '[:space:]')"
+if [[ ! "${EXPECTED_INTEGRITY}" =~ ^sha512-[A-Za-z0-9+/=]+$ ]]; then
+  echo "Error: missing or invalid dist.integrity for @plantuml/core@${VERSION}: '${EXPECTED_INTEGRITY}'" >&2
+  exit 1
+fi
+
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 
-echo "Fetching @plantuml/core@${VERSION}..."
+echo "Fetching @plantuml/core@${VERSION} (license=${PKG_LICENSE})..."
 (
   cd "${TMP_DIR}"
-  npm pack "@plantuml/core@${VERSION}" --silent
-  tar -xzf plantuml-core-*.tgz
+  TGZ_FILE="$(npm pack "@plantuml/core@${VERSION}" --silent | tail -n 1)"
+  if [[ ! -f "${TGZ_FILE}" ]]; then
+    echo "Error: tarball not found after npm pack" >&2
+    exit 1
+  fi
+
+  ACTUAL_HASH="$(openssl dgst -sha512 -binary "${TGZ_FILE}" | openssl base64 -A)"
+  ACTUAL_INTEGRITY="sha512-${ACTUAL_HASH}"
+  if [[ "${ACTUAL_INTEGRITY}" != "${EXPECTED_INTEGRITY}" ]]; then
+    echo "Error: integrity mismatch for ${TGZ_FILE}" >&2
+    echo "  expected: ${EXPECTED_INTEGRITY}" >&2
+    echo "  actual:   ${ACTUAL_INTEGRITY}" >&2
+    exit 1
+  fi
+  echo "Verified tarball integrity: ${ACTUAL_INTEGRITY}"
+
+  tar -xzf "${TGZ_FILE}"
 )
 
 PKG_DIR="${TMP_DIR}/package"

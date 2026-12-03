@@ -10,6 +10,11 @@ on:
         description: 'Specific @plantuml/core version to update to (leave blank for latest)'
         required: false
         default: ''
+      skip_cooldown:
+        description: 'Skip the 7-day release cooldown check (manual runs only)'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -19,28 +24,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  update-plantuml-core:
-    name: Check and Update @plantuml/core
+  check-and-verify:
+    name: Check, Update, and Verify @plantuml/core
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
+    outputs:
+      needs_update: ${{ steps.check.outputs.needs_update }}
+      current_version: ${{ steps.check.outputs.current_version }}
+      target_version: ${{ steps.check.outputs.target_version }}
+      published_at: ${{ steps.check.outputs.published_at }}
+      integrity: ${{ steps.check.outputs.integrity }}
+      license: ${{ steps.check.outputs.license }}
+      file_summary: ${{ steps.summary.outputs.file_summary }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Set up Node.js
+      - name: Set up Node.js (Active LTS)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '26'
 
-      - name: Check @plantuml/core version
+      - name: Check @plantuml/core version and cooldown
         id: check
         env:
           REQUESTED_VERSION: ${{ inputs.version }}
+          SKIP_COOLDOWN: ${{ inputs.skip_cooldown }}
+          COOLDOWN_DAYS: '7'
         run: |
           CURRENT_VERSION="$(tr -d '[:space:]' < assets/javascripts/vendor/plantuml/VERSION)"
           if [[ -n "${REQUESTED_VERSION}" ]]; then
@@ -54,18 +68,53 @@ jobs:
             exit 1
           fi
 
+          PKG_LICENSE="$(npm view "@plantuml/core@${TARGET_VERSION}" license | tr -d '[:space:]')"
+          PKG_INTEGRITY="$(npm view "@plantuml/core@${TARGET_VERSION}" dist.integrity | tr -d '[:space:]')"
+          TIME_JSON="$(npm view @plantuml/core time --json)"
+
+          PUBLISHED_AT="$(TARGET_VERSION="${TARGET_VERSION}" TIME_JSON="${TIME_JSON}" node -e '
+            const times = JSON.parse(process.env.TIME_JSON);
+            process.stdout.write(times[process.env.TARGET_VERSION] || "");
+          ')"
+
           echo "current_version=${CURRENT_VERSION}" >> "${GITHUB_OUTPUT}"
           echo "target_version=${TARGET_VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "published_at=${PUBLISHED_AT}" >> "${GITHUB_OUTPUT}"
+          echo "integrity=${PKG_INTEGRITY}" >> "${GITHUB_OUTPUT}"
+          echo "license=${PKG_LICENSE}" >> "${GITHUB_OUTPUT}"
 
           if [[ "${CURRENT_VERSION}" == "${TARGET_VERSION}" ]]; then
             echo "Already up to date (${CURRENT_VERSION})."
             echo "needs_update=false" >> "${GITHUB_OUTPUT}"
-          else
-            echo "Update available: ${CURRENT_VERSION} -> ${TARGET_VERSION}"
-            echo "needs_update=true" >> "${GITHUB_OUTPUT}"
+            exit 0
           fi
 
-      - name: Update bundled @plantuml/core files
+          if [[ "${PKG_LICENSE}" != "MIT" ]]; then
+            echo "Error: refusing update because license is '${PKG_LICENSE}' (expected MIT)" >&2
+            exit 1
+          fi
+
+          if [[ "${SKIP_COOLDOWN}" != "true" && -z "${REQUESTED_VERSION}" ]]; then
+            COOLDOWN_OK="$(PUBLISHED_AT="${PUBLISHED_AT}" COOLDOWN_DAYS="${COOLDOWN_DAYS}" node -e '
+              const pub = Date.parse(process.env.PUBLISHED_AT);
+              if (Number.isNaN(pub)) {
+                process.stdout.write("missing");
+              } else {
+                const ageDays = (Date.now() - pub) / (1000 * 60 * 60 * 24);
+                process.stdout.write(ageDays >= Number(process.env.COOLDOWN_DAYS) ? "ok" : ageDays.toFixed(1));
+              }
+            ')"
+            if [[ "${COOLDOWN_OK}" != "ok" ]]; then
+              echo "Skipping ${TARGET_VERSION}: published at '${PUBLISHED_AT}' (age=${COOLDOWN_OK} days < ${COOLDOWN_DAYS} days cooldown)."
+              echo "needs_update=false" >> "${GITHUB_OUTPUT}"
+              exit 0
+            fi
+          fi
+
+          echo "Update eligible: ${CURRENT_VERSION} -> ${TARGET_VERSION} (published ${PUBLISHED_AT})"
+          echo "needs_update=true" >> "${GITHUB_OUTPUT}"
+
+      - name: Update bundled @plantuml/core files (with SHA-512 & MIT checks)
         if: steps.check.outputs.needs_update == 'true'
         env:
           TARGET_VERSION: ${{ steps.check.outputs.target_version }}
@@ -93,19 +142,64 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Run Playwright E2E smoke test
+      - name: Run Playwright E2E smoke test (offline & XSS checks)
         if: steps.check.outputs.needs_update == 'true'
         run: |
           pip install "playwright==1.65.2"
           playwright install chromium --with-deps
           python3 test/js/e2e_smoke.py
 
-      - name: Push branch and create Pull Request
+      - name: Record bundled file sizes for PR audit
+        id: summary
         if: steps.check.outputs.needs_update == 'true'
+        run: |
+          {
+            echo "file_summary<<EOF"
+            ls -lh assets/javascripts/vendor/plantuml | tail -n +2 | awk '{print "- `" $9 "`: " $5}'
+            echo "EOF"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Upload verified bundle artifact
+        if: steps.check.outputs.needs_update == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-plantuml-core
+          retention-days: 1
+          path: |
+            assets/javascripts/vendor/plantuml/
+            README.md
+            THIRD_PARTY_LICENSES.md
+
+  create-pr:
+    name: Create Pull Request
+    needs: check-and-verify
+    if: needs.check-and-verify.outputs.needs_update == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download verified bundle artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-plantuml-core
+          path: .
+
+      - name: Push branch and create Pull Request
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CURRENT_VERSION: ${{ steps.check.outputs.current_version }}
-          TARGET_VERSION: ${{ steps.check.outputs.target_version }}
+          CURRENT_VERSION: ${{ needs.check-and-verify.outputs.current_version }}
+          TARGET_VERSION: ${{ needs.check-and-verify.outputs.target_version }}
+          PUBLISHED_AT: ${{ needs.check-and-verify.outputs.published_at }}
+          INTEGRITY: ${{ needs.check-and-verify.outputs.integrity }}
+          PKG_LICENSE: ${{ needs.check-and-verify.outputs.license }}
+          FILE_SUMMARY: ${{ needs.check-and-verify.outputs.file_summary }}
         run: |
           BRANCH="chore/plantuml-core-${TARGET_VERSION}"
           git config user.name "github-actions[bot]"
@@ -135,17 +229,19 @@ jobs:
           ## Summary
           Automated update of bundled \`@plantuml/core\` (TeaVM + Viz.js) from \`${CURRENT_VERSION}\` to \`${TARGET_VERSION}\`.
 
-          - Updated \`assets/javascripts/vendor/plantuml/*\` via \`scripts/update_plantuml_core.sh\`
-          - Synced version references in \`README.md\` and \`THIRD_PARTY_LICENSES.md\`
+          ## Supply-Chain Audit Info
+          - **npm package**: \`@plantuml/core@${TARGET_VERSION}\` (https://www.npmjs.com/package/@plantuml/core/v/${TARGET_VERSION})
+          - **Published at**: \`${PUBLISHED_AT}\`
+          - **License**: \`${PKG_LICENSE}\`
+          - **Tarball integrity (verified)**: \`${INTEGRITY}\`
 
-          ## Verification
-          Verified automatically in this workflow prior to opening the PR:
+          ### Bundled Files
+          ${FILE_SUMMARY}
+
+          ## Automated Verification (read-only job)
           - Ruby syntax & unit tests (\`test/ruby/*_test.rb\`)
           - JavaScript unit tests (\`test/js/plantuml_js.test.mjs\`)
-          - Headless Chromium E2E offline & SVG XSS sanitization smoke test (\`test/js/e2e_smoke.py\`)
-
-          ## References
-          - npm: https://www.npmjs.com/package/@plantuml/core/v/${TARGET_VERSION}
+          - Headless Chromium E2E offline (0 outbound requests) & SVG XSS sanitization smoke test (\`test/js/e2e_smoke.py\`)
           EOF
           )"
           fi
