@@ -107,4 +107,9 @@ class AssetResolverTest < Minitest::Test
     normalized = RedminePlantumlJs::AssetResolver.normalized_settings({ 'max_svg_size' => '0' })
     assert_equal 0, normalized['max_svg_size']
   end
+
+  def test_default_cdn_version_matches_bundled_version_file
+    bundled_version = File.read(RedminePlantumlJs::AssetResolver::VERSION_FILE).strip
+    assert_equal bundled_version, RedminePlantumlJs::AssetResolver::DEFAULT_CDN_VERSION
+  end
 end

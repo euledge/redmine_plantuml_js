@@ -8,7 +8,12 @@ module RedminePlantumlJs
   # (both legacy plugin_assets and Rails Propshaft asset pipeline).
   module AssetResolver
     PLUGIN_ID = 'redmine_plantuml_js'
-    DEFAULT_CDN_VERSION = '1.2026.10'
+    FALLBACK_CDN_VERSION = '1.2026.10'
+    VERSION_FILE = File.expand_path('../../assets/javascripts/vendor/plantuml/VERSION', __dir__).freeze
+    DEFAULT_CDN_VERSION = begin
+      ver = File.exist?(VERSION_FILE) ? File.read(VERSION_FILE).strip : ''
+      ver.match?(/\A[0-9A-Za-z._-]+\z/) ? ver : FALLBACK_CDN_VERSION
+    end.freeze
     VALID_ASSET_SOURCES = %w[local cdn_jsdelivr cdn_unpkg custom].freeze
     VALID_DARK_MODES = %w[off on auto].freeze
     VALID_TOOLBAR_SYNTAXES = %w[auto code_block macro].freeze
