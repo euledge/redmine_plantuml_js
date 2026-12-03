@@ -185,6 +185,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Clean existing bundled vendor files before unpacking artifact
+        run: rm -rf assets/javascripts/vendor/plantuml/*
+
       - name: Download verified bundle artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -202,11 +205,13 @@ jobs:
           FILE_SUMMARY: ${{ needs.check-and-verify.outputs.file_summary }}
         run: |
           BRANCH="chore/plantuml-core-${TARGET_VERSION}"
+          REPO_URL="https://github.com/${GITHUB_REPOSITORY}.git"
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           git checkout -b "${BRANCH}"
-          git add assets/javascripts/vendor/plantuml README.md THIRD_PARTY_LICENSES.md
+          git add -A assets/javascripts/vendor/plantuml README.md THIRD_PARTY_LICENSES.md
 
           if git diff --cached --quiet; then
             echo "No file changes detected."
@@ -214,18 +219,30 @@ jobs:
           fi
 
           git commit -m "chore(deps): update bundled @plantuml/core to ${TARGET_VERSION}"
-          git fetch "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}" 2>/dev/null || true
-          git push --force-with-lease "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/${BRANCH}"
+
+          ASKPASS_SCRIPT="$(mktemp)"
+          BODY_FILE="$(mktemp)"
+          trap 'rm -f "${ASKPASS_SCRIPT}" "${BODY_FILE}"' EXIT
+
+          cat <<'EOF' > "${ASKPASS_SCRIPT}"
+          #!/usr/bin/env bash
+          case "$1" in
+            *Username*) echo "x-access-token" ;;
+            *Password*) echo "${GH_TOKEN}" ;;
+          esac
+          EOF
+          chmod 700 "${ASKPASS_SCRIPT}"
+
+          GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="${ASKPASS_SCRIPT}" \
+            git fetch "${REPO_URL}" "refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}" 2>/dev/null || true
+          GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="${ASKPASS_SCRIPT}" \
+            git push --force-with-lease "${REPO_URL}" "HEAD:refs/heads/${BRANCH}"
 
           EXISTING_PR="$(gh pr list --head "${BRANCH}" --state open --json number --jq '.[0].number // empty')"
           if [[ -n "${EXISTING_PR}" ]]; then
             echo "Open PR #${EXISTING_PR} already exists for ${BRANCH}; branch updated."
           else
-            gh pr create \
-              --base main \
-              --head "${BRANCH}" \
-              --title "chore(deps): update bundled @plantuml/core to ${TARGET_VERSION}" \
-              --body "$(cat <<EOF
+            cat <<EOF > "${BODY_FILE}"
           ## Summary
           Automated update of bundled \`@plantuml/core\` (TeaVM + Viz.js) from \`${CURRENT_VERSION}\` to \`${TARGET_VERSION}\`.
 
@@ -243,5 +260,9 @@ jobs:
           - JavaScript unit tests (\`test/js/plantuml_js.test.mjs\`)
           - Headless Chromium E2E offline (0 outbound requests) & SVG XSS sanitization smoke test (\`test/js/e2e_smoke.py\`)
           EOF
-          )"
+            gh pr create \
+              --base main \
+              --head "${BRANCH}" \
+              --title "chore(deps): update bundled @plantuml/core to ${TARGET_VERSION}" \
+              --body-file "${BODY_FILE}"
           fi
